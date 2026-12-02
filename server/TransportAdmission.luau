@@ -1,8 +1,9 @@
 --!strict
 
+local requireFromDisk: any = require
 local Callbacks = if script
-    then require(script.Parent.TransportCallbacks)
-    else require("./TransportCallbacks")
+    then require(game:GetService("ReplicatedStorage").Packages.Canticle.TransportCallbacks)
+    else requireFromDisk("../src/TransportCallbacks")
 local Admission = {}
 type Bucket = { capacity: number, refill: number, tokens: number, last: number }
 type RouteBucket = { raw: Bucket, expanded: Bucket }

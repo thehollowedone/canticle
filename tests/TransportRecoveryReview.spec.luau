@@ -1,4 +1,4 @@
-local T = require("../src/Transport")
+local T = require("../server/ServerTransport")
 local hierarchical = false
 return function()
     local routes = {

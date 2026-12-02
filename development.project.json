@@ -1,0 +1,19 @@
+{
+  "name": "CanticleDevelopment",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Packages": {
+        "$className": "Folder",
+        "Canticle": {
+          "$path": "src"
+        }
+      }
+    },
+    "ServerScriptService": {
+      "CanticleServer": {
+        "$path": "server"
+      }
+    }
+  }
+}

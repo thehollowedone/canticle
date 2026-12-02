@@ -1,4 +1,5 @@
 local Transport = require("../src/Transport")
+local ServerTransport = require("../server/ServerTransport")
 
 local function bytes(text)
     local out = buffer.create(#text)
@@ -291,7 +292,7 @@ return function()
     testRequestAdmissionCallbacks()
     local now = 0
     local sent = {}
-    local metrics = Transport.Metrics.new()
+    local metrics = ServerTransport.Metrics.new()
     local peer = Transport.Peer.new({
         epoch = 11,
         routes = {
@@ -400,7 +401,7 @@ return function()
     invalidClockPeer:destroy()
 
     now = 0
-    local lateMetrics = Transport.Metrics.new()
+    local lateMetrics = ServerTransport.Metrics.new()
     local latePeer = Transport.Peer.new({
         epoch = 13,
         routes = {

@@ -5,9 +5,6 @@ local Config = if script
     then require(script.Parent.TransportConfig)
     else require("./TransportConfig")
 local Frame = if script then require(script.Parent.TransportFrame) else require("./TransportFrame")
-local Admission = if script
-    then require(script.Parent.TransportAdmission)
-    else require("./TransportAdmission")
 local Manifest = if script
     then require(script.Parent.TransportManifest)
     else require("./TransportManifest")
@@ -29,7 +26,6 @@ return table.freeze({
     Codec = Codec,
     Config = Config,
     Frame = Frame,
-    Admission = Admission,
     Manifest = Manifest,
     Metrics = Metrics,
     Egress = Egress,

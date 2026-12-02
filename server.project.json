@@ -1,0 +1,9 @@
+{
+  "name": "CanticleServer",
+  "tree": {
+    "$className": "Folder",
+    "CanticleServer": {
+      "$path": "server"
+    }
+  }
+}

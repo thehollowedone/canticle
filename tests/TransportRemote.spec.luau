@@ -1,4 +1,7 @@
-local Transport = require("../src/Transport")
+local fs = require("@lune/fs")
+
+local SharedTransport = require("../src/Transport")
+local Transport = require("../server/ServerTransport")
 
 local function signal()
     local handlers = {}
@@ -213,6 +216,27 @@ local function testSharedEgress(itemCap, byteCap, framesPerTurn)
 end
 
 return function()
+    local defaultProject = fs.readFile("default.project.json")
+    local serverProject = fs.readFile("server.project.json")
+    assert(
+        defaultProject:find('"$path": "src"', 1, true)
+            and not defaultProject:find('"$path": "server"', 1, true),
+        "the default replicated model must exclude the server source tree"
+    )
+    assert(
+        serverProject:find('"CanticleServer"', 1, true)
+            and serverProject:find('"$path": "server"', 1, true),
+        "the server model must package only the private server facade"
+    )
+    assert(SharedTransport.Admission == nil, "shared transport must not export server admission")
+    assert(SharedTransport.Remote.server == nil, "shared transport remote must be client only")
+    assert(Transport.Admission ~= nil, "server facade must export admission")
+    assert(Transport.AttemptAdmission ~= nil, "server facade must export attempt admission")
+    assert(Transport.Remote.server ~= nil, "server facade must export the server adapter")
+    assert(
+        Transport.Remote.client == SharedTransport.Remote.client,
+        "server facade must reuse the unchanged client adapter"
+    )
     testSharedEgress(2, 4096, 2)
     testSharedEgress(8, 29, 1)
     do

@@ -1,5 +1,5 @@
 return function()
-    local Admission = require("../src/TransportAdmission")
+    local Admission = require("../server/TransportAdmission")
     local Config = require("../src/TransportConfig")
     local Frame = require("../src/TransportFrame")
     local Peer = require("../src/TransportPeer")

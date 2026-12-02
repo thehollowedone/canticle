@@ -51,28 +51,6 @@ local SIZE_BOUNDS = { 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 65536, 2
 local LATENCY_BOUNDS =
     { 0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 1 }
 local BATCH_BOUNDS = { 1, 2, 4, 8, 16, 32, 64, 128 }
-local DENIAL_SCOPES = {
-    peer_packets = true,
-    ingress_packets = true,
-    peer_raw_bytes = true,
-    peer_expanded_bytes = true,
-    peer_route_raw_bytes = true,
-    peer_route_expanded_bytes = true,
-    shared_route_raw_bytes = true,
-    shared_route_expanded_bytes = true,
-    shared_route_packets = true,
-    global_raw_bytes = true,
-    global_expanded_bytes = true,
-    global_packets = true,
-    request_capacity = true,
-    callback_capacity = true,
-    invalid_admission = true,
-    attempt_peer_packets = true,
-    attempt_peer_raw_bytes = true,
-    attempt_global_packets = true,
-    attempt_global_raw_bytes = true,
-}
-
 local function increment(map: any, key: string)
     map[key] = (map[key] or 0) + 1
 end
@@ -91,7 +69,8 @@ local function histogram(bounds: { number })
     return table.create(#bounds + 1, 0)
 end
 
-function Metrics.new(): any
+function Metrics.new(knownDenialScopes: { [string]: boolean }?): any
+    local denialScopes = knownDenialScopes or {}
     local state = {
         packets = {},
         rejections = {},
@@ -205,7 +184,7 @@ function Metrics.new(): any
     end
 
     function metrics:denial(scope: string)
-        increment(state.denials, if DENIAL_SCOPES[scope] then scope else "other")
+        increment(state.denials, if denialScopes[scope] then scope else "other")
     end
 
     function metrics:compatibilityMismatch()

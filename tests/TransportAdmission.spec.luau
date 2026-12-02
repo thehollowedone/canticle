@@ -1,5 +1,6 @@
-local Admission = require("../src/TransportAdmission")
-local AttemptAdmission = require("../src/TransportAttemptAdmission")
+local Admission = require("../server/TransportAdmission")
+local AttemptAdmission = require("../server/TransportAttemptAdmission")
+local DenialScopes = require("../server/TransportDenialScopes")
 local Metrics = require("../src/TransportMetrics")
 
 return function()
@@ -157,7 +158,7 @@ return function()
     local ok, reason = isolated:admit("a", 1, 1, 1)
     assert(not ok and reason == "invalid_admission", "closed admission gate must reject")
 
-    local metrics = Metrics.new()
+    local metrics = Metrics.new(DenialScopes)
     metrics:packet("request", true, nil, 32, 64, 48)
     metrics:packet("request", false, "limited", 16, 32, 0)
     metrics:compression("win", 1024, 600)
@@ -167,6 +168,10 @@ return function()
     metrics:request("opened")
     metrics:request("timeout")
     metrics:denial("shared_route_expanded_bytes")
+    for scope in DenialScopes do
+        metrics:denial(scope)
+    end
+    metrics:denial("unknown_scope")
     metrics:compatibilityMismatch()
     metrics:retained(2, 3)
     local snapshot = metrics:snapshot()
@@ -177,7 +182,17 @@ return function()
         snapshot.compression.win == 1 and snapshot.requests.timeout == 1,
         "compression and timeout metrics must match"
     )
-    assert(snapshot.denials.shared_route_expanded_bytes == 1, "denial metric must match")
+    for scope in DenialScopes do
+        local expected = if scope == "shared_route_expanded_bytes" then 2 else 1
+        assert(snapshot.denials[scope] == expected, "declared denial scope must be retained")
+    end
+    assert(snapshot.denials.other == 1, "unknown denial scope must fall back to other")
+    local clientMetrics = Metrics.new()
+    clientMetrics:denial("shared_route_expanded_bytes")
+    assert(
+        clientMetrics:snapshot().denials.other == 1,
+        "shared metrics must not contain the server denial policy"
+    )
     assert(snapshot.compatibilityMismatches == 1, "compatibility metric must match")
     assert(
         snapshot.retainedQueues == 2 and snapshot.retainedWaiters == 3,

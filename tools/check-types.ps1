@@ -55,7 +55,7 @@ Assert-Definitions $Defs
 
 $sourceMap = Join-Path ([System.IO.Path]::GetTempPath()) ("canticle-typecheck-" + [guid]::NewGuid().ToString('N') + '.json')
 try {
-    & $rojoPath sourcemap default.project.json --include-non-scripts -o $sourceMap
+    & $rojoPath sourcemap development.project.json --include-non-scripts -o $sourceMap
     if ($LASTEXITCODE -ne 0) {
         throw 'Rojo failed to generate the type-analysis sourcemap'
     }
@@ -77,6 +77,7 @@ try {
                 '--base-luaurc', (Join-Path $root '.luaurc'),
                 '--platform', 'roblox',
                 (Join-Path $root 'src'),
+                (Join-Path $root 'server'),
                 (Join-Path $root 'tools\ClientCodecGenerator.luau'),
                 (Join-Path $root 'tools\NativeCodecGenerator.luau')
             )

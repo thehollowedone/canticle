@@ -20,7 +20,9 @@ git submodule add https://github.com/thehollowedone/canticle.git vendor/Canticle
 After cloning a game that already includes the submodule, run
 `git submodule update --init vendor/Canticle` to fetch the pinned source.
 
-Merge the following mapping into the `tree` of your game's Rojo project file.
+Merge both mappings into the `tree` of your game's Rojo project file. The
+shared/client package belongs in `ReplicatedStorage`; the server facade must
+remain in `ServerScriptService`.
 
 ```json
 {
@@ -30,6 +32,11 @@ Merge the following mapping into the `tree` of your game's Rojo project file.
       "Canticle": {
         "$path": "vendor/Canticle/src"
       }
+    }
+  },
+  "ServerScriptService": {
+    "CanticleServer": {
+      "$path": "vendor/Canticle/server"
     }
   }
 }
@@ -43,11 +50,30 @@ From a Canticle source checkout, build the model with Rokit and PowerShell 7.
 rokit install
 New-Item -ItemType Directory -Force build | Out-Null
 rojo build default.project.json -o build/Canticle.rbxm
+rojo build server.project.json -o build/CanticleServer.rbxm
 ```
 
 Import `build/Canticle.rbxm` into Studio and move the `Canticle` ModuleScript
 from the imported folder into `ReplicatedStorage.Packages`. Create the
-`Packages` folder if needed.
+`Packages` folder if needed. Import `build/CanticleServer.rbxm` and move its
+`CanticleServer` ModuleScript into `ServerScriptService`. Never place
+`CanticleServer` in a replicated container.
+
+Server code requires the private facade separately:
+
+```lua
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local Canticle = require(ReplicatedStorage.Packages.Canticle)
+local CanticleServer = require(ServerScriptService.CanticleServer)
+```
+
+For revisions before this split, replace server calls to
+`Canticle.Remote.server(...)` with `CanticleServer.Remote.server(...)`, and use
+`CanticleServer.Admission` or `CanticleServer.AttemptAdmission` for custom
+server integrations. Client imports and `Canticle.Remote.client(...)` are
+unchanged.
 
 ## Use
 
@@ -80,8 +106,9 @@ pwsh -NoProfile -File tools/check-types.ps1
 lune run tests/run.luau
 ```
 
-`src/` contains the runtime, `tools/` the codec generators, and `tests/` the tests.
-Type analysis checks `src/`, `ClientCodecGenerator.luau` and
+`src/` contains the replicated runtime, `server/` the private server facade,
+`tools/` the codec generators, and `tests/` the tests. Type analysis checks
+`src/`, `server/`, `ClientCodecGenerator.luau` and
 `NativeCodecGenerator.luau` with both Luau solvers under default and enabled flags.
 The generator CLI entrypoints are outside that analysis.
 

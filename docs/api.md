@@ -1,11 +1,14 @@
 # API guide
 
-The package root exposes the full transport API. For a narrower dependency,
-require the `TransportCodec`, `TransportConfig`, or `TransportManifest` child
-ModuleScript directly. The codec and route configuration each load a single
-module. Manifest creation also loads route configuration. Configuring a peer
-with `options.egress` loads the scheduler. Compile schemas and routes once at
-startup and use the same protocol on both peers.
+The replicated `Canticle` package exposes the shared and client transport API.
+The `CanticleServer` package in `ServerScriptService` adds `Remote.server`,
+`Admission`, `AttemptAdmission`, and server denial metrics. For a narrower
+dependency, require the `TransportCodec`, `TransportConfig`, or
+`TransportManifest` child ModuleScript directly. The codec and route
+configuration each load a single module. Manifest creation also loads route
+configuration. Configuring a peer with `options.egress` loads the scheduler.
+Compile schemas and routes once at startup and use the same protocol on both
+peers.
 
 ## Schemas
 
@@ -73,11 +76,12 @@ local routes = assert(Canticle.Config.routes({
 local manifest = assert(Canticle.Manifest.build(routes))
 ```
 
-With `Canticle`, `codec`, `routes`, `manifest`, and the two remotes available in each script:
+With `Canticle`, `CanticleServer`, `codec`, `routes`, `manifest`, and the two
+remotes available in the server script:
 
 ```lua
 -- Server
-local server = Canticle.Remote.server(reliableRemote, nil, function(player)
+local server = CanticleServer.Remote.server(reliableRemote, nil, function(player)
     return { routes = routes }
 end, {
     handshakeRemote = handshakeRemote,
@@ -174,7 +178,8 @@ The scheduler measures each queued frame's age at delivery. Frames older than
 `egress.maximumAgeSeconds` expire. Expired latest updates are dropped and
 expired reliable bulk terminates the peer with `egress_expired`.
 
-`Remote.server` shares a queued-send allowance across its peers on each step.
+`CanticleServer.Remote.server` shares a queued-send allowance across its peers
+on each step.
 The lifecycle settings `maximumEgressItemsPerStep` and `maximumEgressBytesPerStep`
 default to 256 entries and 4 MiB. Each attempted queued entry uses its full wire
 size, including headers. Waiting peers take turns, and a frame too large for a
@@ -209,7 +214,13 @@ Call `step()` regularly to drain backlog and expire requests; call `destroy()` o
 
 Peer limits include `maximumOutstandingRequests`, `maximumRequestTimeout`, `maximumQueuedFrames`, `maximumQueuedReceiveBytes`, `ingressPackets`, and `maximumReceiveFramesPerStep` (default 32, maximum 256).
 
-The server adapter owns a shared `Admission` gate configured through `lifecycle.admission`. Raw peers can supply `admit(route, rawBytes, expandedBytes)` for route-level admission. `Admission`, `AttemptAdmission`, `Egress`, `Compression`, `Frame`, and `Metrics` are exported for custom integrations.
+The server adapter owns a shared `Admission` gate configured through
+`lifecycle.admission`. Raw peers can supply
+`admit(route, rawBytes, expandedBytes)` for route-level admission.
+`CanticleServer` exports `Admission`, `AttemptAdmission`, and server-configured
+`Metrics` for custom integrations. Shared `Egress`, `Compression`, and `Frame`
+remain available from either facade. The replicated `Canticle` package does
+not contain server admission, `Remote.server`, or the server denial vocabulary.
 
 Raw peers may supply `attempt(rawBytes, carrier) -> (boolean, reason?)`. The per-peer packet bucket runs first. The synchronous callback then sees each buffer’s full wire length, including headers, and zero bytes for other inputs. The physical carrier is `unreliable` when explicitly supplied and `reliable` otherwise. Only `true` permits parsing or queuing. A denial, callback error, or yield drops unreliable traffic and retires a reliable peer before its wire sequence can develop a gap.
 

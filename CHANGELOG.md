@@ -1,5 +1,17 @@
 # Changelog
 
+## December 2026
+
+### Server boundary
+
+- The default `Canticle` model now contains only shared and client runtime code.
+  Install the separate `CanticleServer` model under `ServerScriptService` and
+  migrate server setup from `Canticle.Remote.server` to
+  `CanticleServer.Remote.server`. Client imports and wire behavior are unchanged.
+- Server admission gates and their denial vocabulary now live exclusively in
+  `CanticleServer`. Shared metrics accept no server denial policy unless the
+  private facade injects it.
+
 ## November 2026
 
 ### Schemas and wire format
