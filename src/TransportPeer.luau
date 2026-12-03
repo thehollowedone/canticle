@@ -342,6 +342,38 @@ function Impl._finishRequest(
     return true
 end
 
+function Impl._checkRequest(self: PeerState, requestId: number, pending: PendingRequest?): string?
+    if not pending or self.requests[requestId] ~= pending then
+        return if self.destroyed then "destroyed" else "request_settled"
+    end
+
+    local called, now = safe(self.clock)
+    if self.requests[requestId] ~= pending then
+        return if self.destroyed then "destroyed" else "request_settled"
+    end
+    if not called or not finite(now) then
+        return "clock_failed"
+    end
+    if now >= pending.deadline then
+        self:_finishRequest(requestId, "timeout", false, nil, "timeout")
+        return "timeout"
+    end
+    return nil
+end
+
+local function responseBlockReason(
+    self: PeerState,
+    requestId: number,
+    pending: PendingRequest?
+): string?
+    local reason = self:_checkRequest(requestId, pending)
+    if reason == "request_settled" or reason == "timeout" then
+        metric(self, "request", "late")
+        return "late_response"
+    end
+    return reason
+end
+
 -- Each active receive has one library-owned worker and one waiting caller.
 -- Preserve synchronous/yielding results without owning the caller's later work.
 function Impl._runReceive(self: PeerState, callback: () -> (boolean, string?)): (boolean, string?)
@@ -484,6 +516,7 @@ function Impl._sendNow(
         return false, "request_too_large"
     end
 
+    local pending = if lane == "request" and requestId then self.requests[requestId] else nil
     local outbound = payload
     local compressed = false
     local expanded = nil
@@ -593,6 +626,12 @@ function Impl._sendNow(
         end
         if self.destroyed then
             return false, "destroyed"
+        end
+        if lane == "request" and requestId then
+            local reason = self:_checkRequest(requestId, pending)
+            if reason then
+                return false, reason
+            end
         end
         local ok = safe(sender, frame)
 
@@ -992,6 +1031,11 @@ function Impl._receiveNow(self: PeerState, frame: buffer, carrier: string?): (bo
         return false, "route_bounds"
     end
 
+    local responseId = if laneIs(meta.lane, "response") then meta.requestId else nil
+    local responseRequest = if responseId then self.requests[responseId] else nil
+    if responseRequest and responseRequest.route ~= meta.route then
+        responseRequest = nil
+    end
     if self.admit then
         local called, admitted, reason = safe(self.admit, meta.route, raw, meta.expandedSize)
 
@@ -1023,12 +1067,10 @@ function Impl._receiveNow(self: PeerState, frame: buffer, carrier: string?): (bo
         return false, "compact_batch_listener_required"
     end
 
-    if laneIs(meta.lane, "response") then
-        local pending = if meta.requestId then self.requests[meta.requestId] else nil
-
-        if not meta.requestId or not pending or pending.route ~= meta.route then
-            metric(self, "request", "late")
-            return true, "late_response"
+    if responseId then
+        local reason = responseBlockReason(self, responseId, responseRequest)
+        if reason then
+            return reason == "late_response", reason
         end
     end
 
@@ -1095,11 +1137,14 @@ function Impl._receiveNow(self: PeerState, frame: buffer, carrier: string?): (bo
         return false, "destroyed"
     end
 
-    if laneIs(meta.lane, "response") then
-        self:_finishRequest(meta.requestId, "completed", true, payload, nil)
+    if responseId then
+        local reason = responseBlockReason(self, responseId, responseRequest)
+        if reason then
+            return reason == "late_response", reason
+        end
+        self:_finishRequest(responseId, "completed", true, payload, nil)
         return true, nil
     end
-
     if laneIs(meta.lane, "cancel") then
         local cancelListener = self.cancelListeners[meta.route]
 
@@ -1117,6 +1162,11 @@ function Impl._receiveNow(self: PeerState, frame: buffer, carrier: string?): (bo
         return true, nil
     end
 
+    -- A decoder can yield while its binding is replaced. Only its original
+    -- registration can interpret and deliver these decoded values.
+    if batchListener and self.batchListeners[meta.route] ~= batchListener then
+        return true, "no_listener"
+    end
     local listener = if batchListener then batchListener else self.listeners[meta.route]
 
     if not listener then

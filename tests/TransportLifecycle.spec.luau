@@ -286,7 +286,180 @@ local function testListenerReplacement()
     receiver:destroy()
 end
 
+local function testBatchDecodeOwnership()
+    local codec = assert(Transport.Codec.compile({ type = "integer", min = 0, max = 255 }))
+    for _, compact in { false, true } do
+        local decode = if compact then "decodeCompactBatch" else "decodeBatch"
+        local encode = if compact then "encodeCompactBatch" else "encodeBatch"
+        for schedule = 0, 15 do
+            local peer = Transport.Peer.new({
+                epoch = 1,
+                routes = {
+                    {
+                        id = 1,
+                        lane = "reliable",
+                        allowBatch = true,
+                        allowCompactBatch = true,
+                        schemaFingerprint = codec.fingerprint,
+                    },
+                },
+                sendReliable = function() end,
+            })
+            local suspended
+            local blocking = table.clone(codec)
+            blocking[decode] = function(_, ...)
+                suspended = coroutine.running()
+                coroutine.yield()
+                return codec[decode](codec, ...)
+            end
+            local calls = { 0, 0 }
+            local function first()
+                calls[1] += 1
+            end
+            local function second()
+                calls[2] += 1
+            end
+            local releaseOriginal = peer:onBatchValues(1, blocking, first)
+            local function send(sequence)
+                return peer:receive(assert(Transport.Frame.encode({
+                    lane = "reliable",
+                    route = 1,
+                    epoch = 1,
+                    sequence = sequence,
+                    batch = true,
+                    compactBatch = compact,
+                    payload = assert(codec[encode](codec, { 7 })),
+                })))
+            end
+            local accepted, reason
+            local caller = coroutine.create(function()
+                accepted, reason = send(1)
+            end)
+            assert(coroutine.resume(caller) and suspended)
+            assert(coroutine.status(caller) == "suspended")
+            local originalLive, owner = true, 1
+            for shift = 0, 1 do
+                local event = math.floor(schedule / 4 ^ shift) % 4
+                if event == 1 then
+                    releaseOriginal()
+                    if originalLive then
+                        owner = nil
+                    end
+                    originalLive = false
+                elseif event >= 2 then
+                    owner = event - 1
+                    peer:onBatchValues(1, codec, if owner == 1 then first else second)
+                    originalLive = false
+                end
+            end
+            assert(coroutine.resume(caller))
+            assert(coroutine.status(caller) == "dead" and accepted)
+            assert(reason == (if originalLive then nil else "no_listener"), "retired batch binding")
+            assert(
+                calls[1] == (if originalLive then 1 else 0) and calls[2] == 0,
+                "retired decoder delivered"
+            )
+            if originalLive or owner == nil then
+                peer:onBatchValues(1, codec, first)
+                owner = 1
+            end
+            local before = calls[owner]
+            assert(send(2))
+            assert(calls[owner] == before + 1 and peer:status().receivedReliableSequence == 2)
+            peer:destroy()
+        end
+    end
+end
+
+local function testDeadlinesAtUse()
+    local empty = buffer.create(0)
+    for _, boundary in { "send", "arrival", "admission", "copy" } do
+        for _, checkedTime in { 0.5, 1, 1.5 } do
+            local now, sent, copies = 0, 0, 0
+            local expired = checkedTime >= 1
+            local phase = boundary
+            local metrics = Transport.Metrics.new()
+            local requestMetric = metrics.request
+            metrics.request = function(self, event)
+                requestMetric(self, event)
+                if phase == "send" and event == "opened" then
+                    now = checkedTime
+                end
+            end
+            local peer = Transport.Peer.new({
+                epoch = 18,
+                routes = { { id = 1, lane = "request" } },
+                clock = function()
+                    return now
+                end,
+                sendReliable = function()
+                    sent += 1
+                end,
+                admit = function()
+                    if phase == "admission" then
+                        now = checkedTime
+                    end
+                    return true
+                end,
+                metrics = metrics,
+            })
+            local outcomes = {}
+            local function start()
+                return peer:request(1, empty, 1, function(ok, _, reason)
+                    table.insert(outcomes, if ok then "completed" else reason)
+                end)
+            end
+            local function reply(id, sequence)
+                return peer:receive(assert(Transport.Frame.encode({
+                    epoch = 18,
+                    route = 1,
+                    lane = "response",
+                    sequence = sequence,
+                    requestId = id,
+                    payload = empty,
+                })))
+            end
+            local id, reason = start()
+            local emitted = boundary ~= "send" or not expired
+            assert(sent == (if emitted then 1 else 0), "emission after deadline at " .. boundary)
+            local nextSequence = 1
+            if emitted then
+                assert(id)
+                local materialize = Transport.Frame.materialize
+                Transport.Frame.materialize = function(...)
+                    copies += 1
+                    if phase == "copy" then
+                        now = checkedTime
+                    end
+                    return materialize(...)
+                end
+                if phase == "arrival" then
+                    now = checkedTime
+                end
+                local called, accepted, outcome = pcall(reply, id, 1)
+                Transport.Frame.materialize = materialize
+                assert(
+                    called and accepted and outcome == (if expired then "late_response" else nil),
+                    boundary
+                )
+                assert(copies == (if expired and phase ~= "copy" then 0 else 1))
+                nextSequence = 2
+            else
+                assert(id == nil and reason == "timeout")
+            end
+            assert(#outcomes == 1 and outcomes[1] == (if expired then "timeout" else "completed"))
+            assert(peer:status().outstandingRequests == 0)
+            phase = "recovery"
+            assert(reply(assert(start()), nextSequence))
+            assert(#outcomes == 2 and outcomes[2] == "completed")
+            peer:destroy()
+        end
+    end
+end
+
 return function()
+    testDeadlinesAtUse()
+    testBatchDecodeOwnership()
     testAttemptAdmission()
     testListenerReplacement()
     testRequestAdmissionCallbacks()
